@@ -1,0 +1,64 @@
+# Cheers GO ! 合体（下書き・shuheiy-lang/cheers-go-beta 側に置く・docs/gh-publish-1202.md）
+# app 枝（GitHub の Actions が作るアプリ本体）＋ data 枝（Mac mini が作るデータ）を1つにして、今の公開物（main）と比べる。
+# 今は workflow_dispatch だけ・Pages へは出さない（差分の一覧を artifact に出すだけ）。
+# 置き場所：beta の「ops」枝（既定の枝にする）に、このファイルと tools/merge_publish.py の写しを置く。
+#   main は今の daily が毎回まっさらに force push するので、main に置くと消える。
+# Pages へ出すようにするとき（SHUHEY さんの OK のあと）：
+#   1) beta の Settings > Pages の Source を「GitHub Actions」に
+#   2) 下の push トリガーと deploy ジョブのコメントを外す（app・data 枝の push で動く。workflow は ops 枝から動かすため workflow_run ではなく repository_dispatch / 手動にするか、app・data 枝にもこのファイルを入れる）
+name: publish-merge
+
+on:
+  # workflow_dispatch は既定の枝（main＝daily が毎回まっさらにする）に置かないと押せないので、ops 枝への push で動かす。
+  # もう一度比べるときは Actions の画面で「Re-run」（gh run rerun）
+  push:
+    branches: [ops]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "compare＝合わせて今の公開物と比べるだけ（Pages へは出さない）"
+        type: choice
+        options: [compare]
+        default: compare
+
+permissions:
+  contents: read
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: ops }
+      - uses: actions/checkout@v7
+        with: { ref: app, path: app }
+      - uses: actions/checkout@v7
+        with: { ref: data, path: data }
+      - uses: actions/checkout@v7
+        with: { ref: main, path: current }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: 合わせて比べる
+        run: |
+          python ops/tools/merge_publish.py --app app --data data --out site --compare current --report report.json
+          {
+            echo "## 合わせた結果と今の公開物（main）の差"
+            python -c "import json;r=json.load(open('report.json'));print(f\"- 同じ {r['same']}・版の名前だけ {r['stamp_only']}・暗号化し直しだけ {r['reencrypted_same_size']}\");print(f\"- 版の名前以外の差 {r['real_diff_total']}（違う {r['differ']}・合わせた側だけ {r['only_in_a']}・main だけ {r['only_in_b']}）\")"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: merge-report
+          path: report.json
+          retention-days: 14
+
+  # deploy:            # Pages へ出すとき（今は使わない）
+  #   needs: merge
+  #   permissions: { pages: write, id-token: write }
+  #   environment: { name: github-pages }
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - （merge の site を actions/upload-pages-artifact で上げて）
+  #     - uses: actions/deploy-pages@v4
