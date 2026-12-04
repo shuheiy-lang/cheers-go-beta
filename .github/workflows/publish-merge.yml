@@ -1,28 +1,36 @@
-# Cheers GO ! 合体（下書き・shuheiy-lang/cheers-go-beta 側に置く・docs/gh-publish-1202.md）
-# app 枝（GitHub の Actions が作るアプリ本体）＋ data 枝（Mac mini が作るデータ）を1つにして、今の公開物（main）と比べる。
-# 今は workflow_dispatch だけ・Pages へは出さない（差分の一覧を artifact に出すだけ）。
-# 置き場所：beta の「ops」枝（既定の枝にする）に、このファイルと tools/merge_publish.py の写しを置く。
-#   main は今の daily が毎回まっさらに force push するので、main に置くと消える。
-# Pages へ出すようにするとき（SHUHEY さんの OK のあと）：
-#   1) beta の Settings > Pages の Source を「GitHub Actions」に
-#   2) 下の push トリガーと deploy ジョブのコメントを外す（app・data 枝の push で動く。workflow は ops 枝から動かすため workflow_run ではなく repository_dispatch / 手動にするか、app・data 枝にもこのファイルを入れる）
+# Cheers GO ! 公開（shuheiy-lang/cheers-go-beta の ops 枝に置く・docs/gh-publish-1202.md「第3段」）
+# app 枝（cheers-go の Actions が作るアプリ本体）＋ data 枝（Mac mini の daily が送るデータ）を1つにして GitHub Pages へ出す。
+# 2026-12-04 から本番（SHUHEY さん OK）。Pages の Source は「GitHub Actions」・beta の既定の枝は ops。
+#
+# 動くとき
+#   - data 枝へ push されたとき：data 枝に入っている小さな workflow（publish.py が書く）が、これを stamp つきで呼ぶ
+#   - 15分ごと：app 枝・data 枝が、いま公開している版（_src.json）と違えば出す（アプリの直しが通ったとき用・取りこぼし用）
+#   - ops 枝への push・手で（gh workflow run publish-merge.yml -R shuheiy-lang/cheers-go-beta --ref ops）
+# 元へ戻す：Settings > Pages の Source を「Deploy from a branch・main」に戻し、Mac mini で publish.py --to-main（docs/gh-publish-1202.md）
 name: publish-merge
 
 on:
-  # workflow_dispatch は既定の枝（main＝daily が毎回まっさらにする）に置かないと押せないので、ops 枝への push で動かす。
-  # もう一度比べるときは Actions の画面で「Re-run」（gh run rerun）
   push:
     branches: [ops]
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
-      mode:
-        description: "compare＝合わせて今の公開物と比べるだけ（Pages へは出さない）"
-        type: choice
-        options: [compare]
-        default: compare
+      stamp:
+        description: "版の名前（YYYYMMDDHHMM・空なら今の日本時間）"
+        type: string
+        default: ""
+      reason:
+        description: "なぜ出すか（data・手で など）"
+        type: string
+        default: "manual"
 
 permissions:
   contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   merge:
@@ -30,35 +38,74 @@ jobs:
     timeout-minutes: 20
     env:
       TZ: Asia/Tokyo
+      SITE: https://shuheiy-lang.github.io/cheers-go-beta/
+      EVENT: ${{ github.event_name }}
+    outputs:
+      go: ${{ steps.heads.outputs.go }}
     steps:
+      - name: app 枝・data 枝のいまの版と、公開中の版
+        id: heads
+        run: |
+          set -e
+          app=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/app | cut -f1)
+          data=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/data | cut -f1)
+          test -n "$app" && test -n "$data"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "data=$data" >> "$GITHUB_OUTPUT"
+          live=$(curl -fsS "${SITE}_src.json?t=$(date +%s)" 2>/dev/null || echo '{}')
+          echo "公開中: $live"
+          go=true
+          if [ "$EVENT" = "schedule" ] && echo "$live" | grep -q "\"$app\"" && echo "$live" | grep -q "\"$data\""; then
+            go=false
+            echo "変わっていないので出さない"
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
+        if: steps.heads.outputs.go == 'true'
         with: { path: ops }
       - uses: actions/checkout@v7
-        with: { ref: app, path: app }
+        if: steps.heads.outputs.go == 'true'
+        with: { ref: "${{ steps.heads.outputs.app }}", path: app }
       - uses: actions/checkout@v7
-        with: { ref: data, path: data }
-      - uses: actions/checkout@v7
-        with: { ref: main, path: current }
+        if: steps.heads.outputs.go == 'true'
+        with: { ref: "${{ steps.heads.outputs.data }}", path: data }
       - uses: actions/setup-python@v7
+        if: steps.heads.outputs.go == 'true'
         with: { python-version: "3.12" }
-      - name: 合わせて比べる
+      - name: 合わせる
+        if: steps.heads.outputs.go == 'true'
+        env:
+          STAMP: ${{ inputs.stamp }}
+          REASON: ${{ inputs.reason }}
+          APP_SHA: ${{ steps.heads.outputs.app }}
+          DATA_SHA: ${{ steps.heads.outputs.data }}
         run: |
-          python ops/tools/merge_publish.py --app app --data data --out site --compare current --report report.json
-          {
-            echo "## 合わせた結果と今の公開物（main）の差"
-            python -c "import json;r=json.load(open('report.json'));print(f\"- 同じ {r['same']}・版の名前だけ {r['stamp_only']}・暗号化し直しだけ {r['reencrypted_same_size']}\");print(f\"- 版の名前以外の差 {r['real_diff_total']}（違う {r['differ']}・合わせた側だけ {r['only_in_a']}・main だけ {r['only_in_b']}）\")"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: merge-report
-          path: report.json
-          retention-days: 14
+          set -e
+          stamp="${STAMP:-$(date +%Y%m%d%H%M)}"
+          echo "$stamp" | grep -qE '^[0-9]{12}$'
+          reason=$(echo "${REASON:-$EVENT}" | tr -cd 'a-zA-Z0-9_-')
+          python ops/tools/merge_publish.py --app app --data data --out site --stamp "$stamp"
+          # 最低限の中身があるか（無ければ出さない）
+          test -s site/index.html && test -s site/sw.js && test -s site/data/public.json
+          n=$(ls site/u | wc -l); echo "u/ のファイル $n"; test "$n" -gt 0
+          grep -q "cheers-go-$stamp" site/sw.js
+          printf '{"app":"%s","data":"%s","stamp":"%s","reason":"%s"}\n' "$APP_SHA" "$DATA_SHA" "$stamp" "$reason" > site/_src.json
+          echo "## 出す版 cheers-go-$stamp（app ${APP_SHA:0:7}・data ${DATA_SHA:0:7}・u/ $n ファイル・$reason）" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.heads.outputs.go == 'true'
+        with: { path: site }
 
-  # deploy:            # Pages へ出すとき（今は使わない）
-  #   needs: merge
-  #   permissions: { pages: write, id-token: write }
-  #   environment: { name: github-pages }
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - （merge の site を actions/upload-pages-artifact で上げて）
-  #     - uses: actions/deploy-pages@v4
+  deploy:
+    needs: merge
+    if: needs.merge.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - id: dep
+        uses: actions/deploy-pages@v5
