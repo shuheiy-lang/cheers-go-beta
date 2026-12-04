@@ -4,7 +4,7 @@
 #
 # 動くとき
 #   - data 枝へ push されたとき：data 枝に入っている小さな workflow（publish.py が書く）が、これを stamp つきで呼ぶ
-#   - 15分ごと：app 枝・data 枝が、いま公開している版（_src.json）と違えば出す（アプリの直しが通ったとき用・取りこぼし用）
+#   - 15分ごと（毎時7・22・37・52分）：app 枝・data 枝が、いま公開している版（_src.json）と違えば出す（アプリの直しが通ったとき用・取りこぼし用）
 #   - ops 枝への push・手で（gh workflow run publish-merge.yml -R shuheiy-lang/cheers-go-beta --ref ops）
 # 元へ戻す：Settings > Pages の Source を「Deploy from a branch・main」に戻し、Mac mini で publish.py --to-main（docs/gh-publish-1202.md）
 name: publish-merge
@@ -13,7 +13,7 @@ on:
   push:
     branches: [ops]
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       stamp:
