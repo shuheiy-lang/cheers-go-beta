@@ -5,7 +5,7 @@
 //   node tools/verify_live.mjs --only relay                  中継だけ（Chrome を使わない）
 //   node tools/verify_live.mjs --only site --look "us:名鑑"  変えた画面も開く（タブ:押すボタンの文字>その次に押す文字。カンマで何か所でも）
 //   node tools/verify_live.mjs --only site --base http://localhost:8765/   手元で作った物を同じ目で見る（版は見ない）
-//   --sha <cheers-go のコミット>  その直しが本番に出ているかも見る　--app <beta の app 枝のコミット>／--wait <分>  出るまで待つ
+//   --sha <cheers-go のコミット>  その直しが本番に出ているかも見る　--app・--data <beta の app 枝・data 枝のコミット>／--wait <分>  出るまで待つ
 //   --out <置き場>  画面写真（既定 _out/verify）
 //
 // 開くのは見本（/try/・人も記録も架空）と、鍵なしの入口だけ。中継へは鍵なしの GET だけで、書き込み・送信・AI の利用はしない。
@@ -14,7 +14,7 @@ import { mkdirSync, appendFileSync, existsSync } from "node:fs"; import { join }
 const SITE = "https://shuheiy-lang.github.io/cheers-go-beta/", RELAY = "https://cheers-go-relay.cheersgo-b32ae6.workers.dev";
 const APP_SOURCE = "https://raw.githubusercontent.com/shuheiy-lang/cheers-go-beta/";
 const { values: o } = parseArgs({ options: { only: { type: "string", default: "site,relay" }, base: { type: "string", default: SITE }, relay: { type: "string", default: RELAY },
-  look: { type: "string", default: "" }, sha: { type: "string", default: "" }, app: { type: "string", default: "" }, wait: { type: "string", default: "0" }, out: { type: "string", default: "_out/verify" } } });
+  look: { type: "string", default: "" }, sha: { type: "string", default: "" }, app: { type: "string", default: "" }, data: { type: "string", default: "" }, wait: { type: "string", default: "0" }, out: { type: "string", default: "_out/verify" } } });
 const only = o.only.split(",").map(s => s.trim()), bad = only.filter(s => !["site", "relay"].includes(s));
 if (bad.length || !(+o.wait >= 0)){ console.error("使い方がちがいます：--only は site・relay、--wait は分の数字"); process.exit(2); }
 const looks = o.look.split(",").map(s => s.trim()).filter(Boolean).map(s => { const m = s.match(/^([a-z]{2}):(.*)$/s); if (!m){ console.error(`--look の形がちがいます：「${s}」（例 us:名鑑）`); process.exit(2); } return { tab: m[1], steps: m[2].split(">").map(x => x.trim()).filter(Boolean) }; });
@@ -37,6 +37,7 @@ async function version(){
     if (src.s !== 200 || page.s !== 200 || sw.s !== 200) why = `開けない（_src.json ${src.s}・ページ ${page.s}・sw.js ${sw.s}）${src.s ? "" : " " + src.t}`;
     else if (!/^\d{12}$/.test(stamp) || !page.t.includes("?v=" + stamp) || !sw.t.includes("cheers-go-" + stamp)) why = `ページ・sw.js・_src.json の版がそろっていない（_src.json は ${stamp || "なし"}）`;
     else if (o.app && j.app !== o.app) why = `app 枝の ${String(j.app).slice(0, 7)} が出ている（待っているのは ${o.app.slice(0, 7)}）`;
+    else if (o.data && j.data !== o.data) why = `data 枝の ${String(j.data).slice(0, 7)} が出ている（待っているのは ${o.data.slice(0, 7)}）`;
     else if (o.sha){
       const r = await get(APP_SOURCE + j.app + "/_ci/source.json"); code = String(json(r.t).source || "");
       if (!code) why = `どの直しから作ったか読めない（HTTP ${r.s}）`;
@@ -66,7 +67,8 @@ async function open(b, view, path, theme){
   await p.setViewport(view);
   if (theme) await p.evaluateOnNewDocument(t => { try { localStorage.setItem("try:cg-theme", t); } catch (e) {} }, theme);
   p.on("pageerror", e => p.errs.push(e.message)); p.on("dialog", d => { p.errs.push("ダイアログ " + d.message()); d.dismiss().catch(() => {}); });
-  p.on("request", r => { if (r.url().startsWith(o.relay)) p.sent.push(r.method() + " " + new URL(r.url()).pathname); });
+  await p.setRequestInterception(true);                                         // 中継への通信と、GET 以外（書き込み・送信）は、出る前に止めて ✗ にする
+  p.on("request", r => { const u = r.url(); if (/^https?:/.test(u) && (u.startsWith(o.relay) || !/^(GET|HEAD|OPTIONS)$/.test(r.method()))){ p.sent.push(r.method() + " " + new URL(u).host + new URL(u).pathname); return r.abort("blockedbyclient"); } r.continue(); });
   p.on("response", r => { if (r.url().startsWith(root) && r.status() >= 400) p.miss.push(r.status() + " " + r.url().slice(root.length)); });
   p.on("requestfailed", r => { const f = (r.failure() || {}).errorText; if (r.url().startsWith(root) && f !== "net::ERR_ABORTED") p.miss.push(f + " " + r.url().slice(root.length)); });
   p.on("requestfailed", r => { const u = new URL(r.url()); if (/cdnjs|jsdelivr/.test(u.host)) p.ext.push(u.host); });
@@ -113,7 +115,7 @@ async function tour(b, name, view, theme){
     }
     rec("画面のエラーがない", !p.errs.length, p.errs); rec("読めないファイルがない", !p.miss.length, [...new Set(p.miss)]);
     if (p.ext.length) res.push(null, `地図の部品（${[...new Set(p.ext)].join("・")}）を読めなかったので、地図は見ていない`);
-    rec("見本から中継へ何も送らない", !p.sent.length, [...new Set(p.sent)]);
+    rec("見本から中継へも外へも何も送らない（出る前に止めている）", !p.sent.length, [...new Set(p.sent)]);
   } catch (e) { rec("最後まで動く", false, e.message); }
   say("■ " + name); res.forEach(a => Array.isArray(a) ? check(...a) : a && say("－ " + a));
 }
@@ -143,8 +145,8 @@ async function relay(){
 }
 
 say(`Cheers GO! の動作確認：${only.includes("site") ? root : o.relay}`);
-if (only.includes("site")){ if (live) await version(); else if (o.sha || o.app) check("版（--sha・--app）は本番だけで見られる", false); await site(); }
+if (only.includes("site")){ if (live) await version(); else if (o.sha || o.app || o.data) check("版（--sha・--app・--data）は本番だけで見られる", false); await site(); }
 if (only.includes("relay")) await relay();
-say(`\n${ng ? "✗ だめな所あり" : "✓ 全部OK"}：${ok} OK / ${ng} NG${only.includes("site") ? "（画面写真 " + o.out + "）" : ""}\n見ていない所：受講生本人の画面（ログインのあと）・声とマイク・AIの返事・iPhone の Safari だけの動き`);
+say(`\n${ng ? "✗ だめな所あり" : "✓ 全部OK"}：${ok} OK / ${ng} NG${only.includes("site") ? "（画面写真 " + o.out + "）" : ""}\n見ていない所：受講生本人の画面（ログインのあと）・鍵の要る中継の機能・声とマイク・AIの返事・iPhone の Safari だけの動き`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "```\n" + lines.join("\n") + "\n```\n");
 process.exit(ng ? 1 : 0);
