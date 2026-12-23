@@ -141,7 +141,9 @@ async function relay(){
   check("動いている・鍵のない人は断る（/api/ping が 401）", ping.s === 401, `HTTP ${ping.s} ${ping.s ? "" : ping.t}`);
   check("アプリのページから呼べる（CORS）", ping.h.get("access-control-allow-origin") === origin, ping.h.get("access-control-allow-origin") || "なし");
   check("名鑑も、鍵のない人は断る（/api/dir が 401）", dir.s === 401, `HTTP ${dir.s}`);
-  check("運営の口は中継に無い（/api/admin/summary が 404）", admin.s === 404, `HTTP ${admin.s}`);
+  // 401 は、運営の口を外す前（Cheers GO!-025 段3 より前）の中継が動いている印。鍵のない人は断れているので、中継を出した直後（--only relay）だけ ✗ にする
+  if (admin.s === 401 && only.includes("site")) say("－ 中継はまだ前の版（/api/admin/summary が 401）。新しい中継の要る機能は、まだ本番で動かない");
+  else check("運営の口は中継に無い（/api/admin/summary が 404）", admin.s === 404, `HTTP ${admin.s}`);
 }
 
 say(`Cheers GO! の動作確認：${only.includes("site") ? root : o.relay}`);
