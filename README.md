@@ -19,3 +19,9 @@ GitHub への移行の第1段（docs/gh-publish-1202.md）。ここにあるフ�
 2. beta の Settings > General で既定の枝を `ops` に（Pages の Source は `main` のまま＝今の公開は変わらない）
 3. Actions タブから publish-merge を手で動かす（mode=compare）。`report.json` に「版の名前以外の差」が出る。0 なら合体の形は今の公開物と同じ
 4. 差が 0 で何日か続いたら、Pages の Source を「GitHub Actions」にして deploy ジョブを有効にする（ここが本番の切り替え）
+
+## 公開したあとの動作確認（2026-12-24・Cheers GO!-035）
+
+- `publish-merge.yml` の最後の `verify` が、公開のたびに `verify-live.yml` を呼び、`tools/verify_live.mjs` で本番のページと中継を確かめる
+- `ops` に置く物：`.github/workflows/publish-merge.yml`・`.github/workflows/verify-live.yml`（ここの写し）、`tools/verify_live.mjs`・`tools/merge_publish.py`（cheers-go の `tools/` の写し）。元は cheers-go。直したら `ops` へも PR で写す
+- 使い方・見ている所と見ていない所：`.claude/skills/verify/SKILL.md`

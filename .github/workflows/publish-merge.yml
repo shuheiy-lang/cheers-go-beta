@@ -42,6 +42,7 @@ jobs:
       EVENT: ${{ github.event_name }}
     outputs:
       go: ${{ steps.heads.outputs.go }}
+      app: ${{ steps.heads.outputs.app }}
     steps:
       - name: app 枝・data 枝のいまの版と、公開中の版
         id: heads
@@ -109,3 +110,10 @@ jobs:
     steps:
       - id: dep
         uses: actions/deploy-pages@v5
+
+  # 出したあと、本番のページを開いて確かめる（2026-12-24・Cheers GO!-035）。だめならこの回が赤になる。公開は戻さない
+  verify:
+    needs: [merge, deploy]
+    uses: ./.github/workflows/verify-live.yml
+    with:
+      app: ${{ needs.merge.outputs.app }}

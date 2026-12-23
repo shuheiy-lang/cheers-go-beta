@@ -1,0 +1,45 @@
+# Cheers GO ! 本番の動作確認（shuheiy-lang/cheers-go-beta の ops 枝に置く・cheers-go の .claude/skills/verify/SKILL.md）
+# 公開（publish-merge）のたびに、公開中のページを Chrome で開いて確かめる。手でも押せる。読むだけ・鍵は使わない・どこにも送らない。
+# だめな所があれば、この回が赤になる（公開そのものは止めない・戻さない）。
+# beta は公開リポなので、ここで流せば GitHub の無料枠（分）を使わない。出るのは見本（架空の人）の結果と画面写真だけ。
+name: verify-live
+
+on:
+  workflow_call:
+    inputs:
+      app: { type: string, default: "" }
+  workflow_dispatch:
+    inputs:
+      look:
+        description: "変えた画面（例 us:名鑑>Aki,kz:話してつくる・空なら基本だけ）"
+        type: string
+        default: ""
+      sha:
+        description: "出ているはずの cheers-go のコミット（空なら見ない）"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: "22" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npm install --no-save --no-audit --no-fund --ignore-scripts puppeteer-core@24.43.1
+      - name: 本番を開いて確かめる
+        env:
+          APP: ${{ inputs.app }}
+          LOOK: ${{ inputs.look }}
+          SHA: ${{ inputs.sha }}
+        run: node tools/verify_live.mjs --wait 10 --app "$APP" --sha "$SHA" --look "$LOOK" --out _out/verify
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: verify-shots, path: _out/verify, retention-days: 7, if-no-files-found: ignore }
