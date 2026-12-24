@@ -1,13 +1,17 @@
 # Cheers GO ! 本番の動作確認（shuheiy-lang/cheers-go-beta の ops 枝に置く・cheers-go の .claude/skills/verify/SKILL.md）
-# 公開（publish-merge）が終わるたびに、公開中のページを Chrome で開いて確かめる。手でも押せる。読むだけ・鍵は使わない・どこにも送らない。
-# だめな所があれば、この回が赤になる（公開は止めない・戻さない）。公開の列（concurrency: pages）とは別に動くので、次の公開を待たせない。
+# publish-merge が公開したあと、その回の最後の仕事としてこれを呼び、公開中のページを Chrome で開いて確かめる。手でも押せる。読むだけ・鍵は使わない・どこにも送らない。
+# だめな所があれば、その公開の回が赤になる（公開そのものは終わっている・戻さない）。
+# workflow_run（公開が終わったら動く）は使わない：アプリやデータの公開は GitHub のボットが publish-merge を押すので、そのあとの workflow_run が動かない（2026-12-24 に本番で確認）。
 # beta は公開リポなので、ここで流せば GitHub の無料枠（分）を使わない。出るのは見本（架空の人）と、だれでも見られる鍵なしの入口の結果・画面写真だけ。
 name: verify-live
 
 on:
-  workflow_run:
-    workflows: [publish-merge]
-    types: [completed]
+  workflow_call:
+    inputs:
+      app: { description: "いま公開した app 枝のコミット", type: string, default: "" }
+      data: { description: "いま公開した data 枝のコミット", type: string, default: "" }
+      look: { type: string, default: "" }
+      sha: { type: string, default: "" }
   workflow_dispatch:
     inputs:
       look:
@@ -21,36 +25,11 @@ on:
 
 permissions:
   contents: read
-  actions: read   # publish-merge のその回が、本当に公開したか（15分ごとの見回りは、ふだん何も出さない）を見る
-
-concurrency:
-  group: verify-live-${{ github.event_name == 'workflow_run' && 'auto' || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
-  went:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      go: ${{ steps.s.outputs.go }}
-    steps:
-      - id: s
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          RUN: ${{ github.event.workflow_run.id }}
-        run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          c=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '.jobs[]|select(.name=="deploy")|.conclusion')
-          echo "公開の結果：$c"
-          if [ "$c" = "success" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; fi
-
   verify:
-    needs: went
-    if: needs.went.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.app && 8 || 15 }}   # 公開のあとは、次の公開を長く待たせない
     env:
       TZ: Asia/Tokyo
     steps:
@@ -61,11 +40,15 @@ jobs:
       - run: npm install --no-save --no-audit --no-fund --ignore-scripts puppeteer-core@24.43.1
       - name: 本番を開いて確かめる
         env:
+          APP: ${{ inputs.app }}
+          WAIT: ${{ inputs.app && 3 || 10 }}
+          DATA: ${{ inputs.data }}
           LOOK: ${{ inputs.look }}
           SHA: ${{ inputs.sha }}
         run: |
+          # 公開のあとに呼ばれたときは、その回が出した版を待つ（確かめている間に次の data が届いても、まだ出ていない版を待たない）
           head() { git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$1" | cut -f1; }
-          node tools/verify_live.mjs --wait 10 --app "$(head app)" --data "$(head data)" --sha "$SHA" --look "$LOOK" --out _out/verify
+          node tools/verify_live.mjs --wait "$WAIT" --app "${APP:-$(head app)}" --data "${DATA:-$(head data)}" --sha "$SHA" --look "$LOOK" --out _out/verify
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: verify-shots, path: _out/verify, retention-days: 7, if-no-files-found: ignore }

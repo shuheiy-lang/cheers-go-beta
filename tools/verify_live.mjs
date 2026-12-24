@@ -115,7 +115,7 @@ async function tour(b, name, view, theme){
     }
     rec("画面のエラーがない", !p.errs.length, p.errs); rec("読めないファイルがない", !p.miss.length, [...new Set(p.miss)]);
     if (p.ext.length) res.push(null, `地図の部品（${[...new Set(p.ext)].join("・")}）を読めなかったので、地図は見ていない`);
-    rec("見本から中継へも外へも何も送らない（出る前に止めている）", !p.sent.length, [...new Set(p.sent)]);
+    rec("見本から中継へ送らない・外へ書き込まない（出る前に止めている）", !p.sent.length, [...new Set(p.sent)]);
   } catch (e) { rec("最後まで動く", false, e.message); }
   say("■ " + name); res.forEach(a => Array.isArray(a) ? check(...a) : a && say("－ " + a));
 }

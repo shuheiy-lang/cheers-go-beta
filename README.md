@@ -22,6 +22,6 @@ GitHub への移行の第1段（docs/gh-publish-1202.md）。ここにあるフ�
 
 ## 公開したあとの動作確認（2026-12-24・Cheers GO!-035）
 
-- `verify-live.yml` が、`publish-merge` の公開が終わるたびに動き、`tools/verify_live.mjs` で本番のページと中継を確かめる（公開の列とは別に動くので、次の公開を待たせない）
+- `verify-live.yml` を、`publish-merge` が公開のあとに呼び（最後の仕事 verify）、`tools/verify_live.mjs` で本番のページと中継を確かめる（ふだん約1分・長くて8分。そのあいだ次の公開は待つ）
 - `ops` に置く物：`.github/workflows/` の2つ（ここの写し）、`tools/verify_live.mjs`・`tools/merge_publish.py`（cheers-go の `tools/` の写し）。元は cheers-go。直したら `ops` へも PR で写す
 - 使い方・見ている所と見ていない所：`.claude/skills/verify/SKILL.md`
