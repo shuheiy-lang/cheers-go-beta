@@ -42,6 +42,8 @@ jobs:
       EVENT: ${{ github.event_name }}
     outputs:
       go: ${{ steps.heads.outputs.go }}
+      app: ${{ steps.heads.outputs.app }}
+      data: ${{ steps.heads.outputs.data }}
     steps:
       - name: app 枝・data 枝のいまの版と、公開中の版
         id: heads
@@ -109,3 +111,11 @@ jobs:
     steps:
       - id: dep
         uses: actions/deploy-pages@v5
+
+  # 公開できたら、本番を開いて確かめる（読むだけ・ふだん約1分・長くて8分）。終わるまで次の公開は順番を待つ
+  verify:
+    needs: [merge, deploy]
+    uses: ./.github/workflows/verify-live.yml
+    with:
+      app: ${{ needs.merge.outputs.app }}
+      data: ${{ needs.merge.outputs.data }}
