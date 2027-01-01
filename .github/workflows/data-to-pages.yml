@@ -1,0 +1,17 @@
+name: data-to-pages
+on:
+  push:
+    branches: [data]
+permissions:
+  actions: write
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          stamp=$(echo "$MSG" | grep -oE '[0-9]{12}' | head -1)
+          gh workflow run publish-merge.yml -R "$GITHUB_REPOSITORY" --ref ops -f stamp="$stamp" -f reason=data
